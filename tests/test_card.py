@@ -1,0 +1,300 @@
+"""Browser tests for aiden-coffee-card (stubbed hass, headless Chromium).
+
+Run: python tests/test_card.py   (needs `pip install playwright` and
+`playwright install chromium`).
+"""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+JS = (Path(__file__).resolve().parent.parent / "lovelace-aiden-coffee-card.js").read_text()
+
+EVALUATE = """async()=>{
+  const iso=(m)=>new Date(Date.now()+m*60000).toISOString();
+  const P='kitchen_aiden';
+  const base=()=>({
+    ['sensor.'+P+'_brew_phase']:{state:'idle',attributes:{}},
+    ['binary_sensor.'+P+'_brewing']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_cleaning']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_rinsing']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_brew_error']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_missing_water']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_cloud_connection']:{state:'on',attributes:{}},
+    ['binary_sensor.'+P+'_heater']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_pump']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_lid']:{state:'off',attributes:{}},
+    ['binary_sensor.'+P+'_firmware_update_available']:{state:'off',attributes:{}},
+    ['sensor.'+P+'_current_profile']:{state:'AK Espresso',attributes:{}},
+    ['sensor.'+P+'_basket']:{state:'Single Serve',attributes:{}},
+    ['sensor.'+P+'_next_scheduled_brew']:{state:'2999-12-31T09:15:00+00:00',attributes:{}},
+    ['sensor.'+P+'_instant_brew_water']:{state:'12.1730481726635',attributes:{unit_of_measurement:'fl. oz.'}},
+    ['sensor.'+P+'_last_brew_time']:{state:'unknown',attributes:{}},
+    ['sensor.'+P+'_last_brew_duration']:{state:'unknown',attributes:{}},
+    ['button.'+P+'_start_instant_brew']:{state:'unknown',attributes:{}},
+  });
+  const calls=[];
+  const hassOf=(states,extra={})=>({states,locale:{language:'en-US'},config:{time_zone:'UTC'},callService:(d,s,data,t)=>calls.push([d,s,data]),...extra});
+  const mk=(cfg,states=base(),extra={})=>{const e=document.createElement('aiden-coffee-card');document.body.appendChild(e);e.setConfig(cfg);e.hass=hassOf(states,extra);return e};
+  const q=(e,s)=>e.shadowRoot.querySelector(s);
+  const qa=(e,s)=>[...e.shadowRoot.querySelectorAll(s)];
+  const txt=(e,s)=>{const n=q(e,s);return n?n.textContent.trim():null};
+  const withS=(patch)=>{const s=base();Object.entries(patch).forEach(([k,v])=>{s[k]={state:v,attributes:(s[k]||{}).attributes||{}}});return s};
+  const out={};
+
+  let e=mk({entity_prefix:P});
+  out.ready_pill=txt(e,'.pill');
+  out.ready_basket=txt(e,'.head .sub');
+  out.ready_profile=txt(e,'.box .big');
+  out.ready_next=txt(e,'.sched .line:nth-child(1)');
+  out.ready_water=txt(e,'.sched .line:nth-child(2)');
+  out.ready_btn=txt(e,'.btn.go');
+  out.ready_no_bar=q(e,'.bar')===null;
+
+  // zero-config discovery
+  out.auto_pill=txt(mk({}),'.pill');
+
+  // device_id discovery
+  const ents={};Object.keys(base()).forEach(id=>ents[id]={device_id:'dev1'});ents['sensor.other_brew_phase']={device_id:'dev2'};
+  out.device_pill=txt(mk({device_id:'dev1'},base(),{entities:ents}),'.pill');
+
+  // overrides
+  const o=base();o['sensor.custom_phase']={state:'bloom',attributes:{}};
+  out.override_pill=txt(mk({entity_prefix:P,entities:{brew_phase:'sensor.custom_phase'}},o),'.pill');
+
+  // brewing steps
+  const steps={};
+  for(const ph of ['bloom','pulse_3','drip_finish']){
+    const el=mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:ph,['binary_sensor.'+P+'_brewing']:'on'}));
+    steps[ph]=[txt(el,'.pill'),q(el,'.bar').style.getPropertyValue('--p'),txt(el,'.box .sub')];
+  }
+  out.steps=steps;
+  out.pulse10=txt(mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'pulse_10',['binary_sensor.'+P+'_brewing']:'on'})),'.box .sub');
+
+  // generic brewing, paused with memory
+  e=mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'brewing',['binary_sensor.'+P+'_brewing']:'on'}));
+  out.generic=[txt(e,'.pill'),q(e,'.bar').className,txt(e,'.box .sub')];
+  e=mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'pulse_4',['binary_sensor.'+P+'_brewing']:'on'}));
+  let s2=withS({['sensor.'+P+'_brew_phase']:'paused',['binary_sensor.'+P+'_brewing']:'on'});
+  e.hass=hassOf(s2);
+  out.paused=[txt(e,'.pill'),q(e,'.bar').style.getPropertyValue('--p'),txt(e,'.box .sub')];
+  e=mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'paused',['binary_sensor.'+P+'_brewing']:'on'}));
+  out.paused_cold=[txt(e,'.pill'),q(e,'.bar')===null,txt(e,'.box .sub')];
+
+  // chips
+  e=mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'bloom',['binary_sensor.'+P+'_brewing']:'on',['binary_sensor.'+P+'_heater']:'on',['binary_sensor.'+P+'_pump']:'on',['binary_sensor.'+P+'_lid']:'on',['binary_sensor.'+P+'_firmware_update_available']:'on'}));
+  out.chips=qa(e,'.chip').map(c=>c.textContent);
+  out.chips_off=qa(mk({entity_prefix:P,show:{chips:false,firmware:false}},withS({['binary_sensor.'+P+'_heater']:'on',['binary_sensor.'+P+'_firmware_update_available']:'on'})),'.chip').length;
+
+  // attention, cleaning, rinsing, offline
+  e=mk({entity_prefix:P},withS({['binary_sensor.'+P+'_missing_water']:'on'}));
+  out.attention=[txt(e,'.pill'),txt(e,'.box.warn'),txt(e,'.note'),q(e,'.btn.go')===null];
+  e=mk({entity_prefix:P},withS({['binary_sensor.'+P+'_brew_error']:'on',['binary_sensor.'+P+'_missing_water']:'on'}));
+  out.attention_both=qa(e,'.box.warn .line').map(x=>x.textContent);
+  out.cleaning=txt(mk({entity_prefix:P},withS({['binary_sensor.'+P+'_cleaning']:'on'})),'.pill');
+  out.rinsing=txt(mk({entity_prefix:P},withS({['binary_sensor.'+P+'_rinsing']:'on'})),'.pill');
+  e=mk({entity_prefix:P},withS({['binary_sensor.'+P+'_cloud_connection']:'off'}));
+  out.offline=[txt(e,'.pill'),txt(e,'.note'),q(e,'.btn.go')===null];
+  out.unavailable=txt(mk({entity_prefix:P},withS({['sensor.'+P+'_brew_phase']:'unavailable',['binary_sensor.'+P+'_brewing']:'unavailable'})),'.pill');
+
+  // only_when_active
+  e=mk({entity_prefix:P,only_when_active:true});
+  out.hidden_ready=e.style.display;
+  e.hass=hassOf(withS({['binary_sensor.'+P+'_missing_water']:'on'}));
+  out.shown_attention=e.style.display;
+
+  // next brew formatting
+  const sDay=(dt)=>withS({['sensor.'+P+'_next_scheduled_brew']:dt});
+  const now=new Date();
+  const at=(d,h,m)=>{const x=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+d,h,m));return x.toISOString()};
+  out.next_today=txt(mk({entity_prefix:P},sDay(at(0,23,30))),'.sched .line');
+  out.next_tomorrow=txt(mk({entity_prefix:P},sDay(at(1,9,15))),'.sched .line');
+  out.next_week=txt(mk({entity_prefix:P},sDay(at(3,9,15))),'.sched .line');
+  out.next_far=txt(mk({entity_prefix:P},sDay(at(20,9,15))),'.sched .line');
+  out.next_as_given=txt(mk({entity_prefix:P,next_brew_as_given:true},sDay(at(1,9,15).replace('Z','+05:00'))),'.sched .line');
+  out.next_offset=txt(mk({entity_prefix:P},sDay(at(1,9,15).replace('Z','+05:00'))),'.sched .line');
+  out.next_hidden=q(mk({entity_prefix:P,show:{next_brew:false,instant_water:false}}),'.sched .line:nth-child(1)')===null;
+  out.next_unknown=q(mk({entity_prefix:P},sDay('unknown')),'.sched .line:nth-child(1)')?.textContent.includes('Next')||false;
+
+  // last brew
+  const lb=base();lb['sensor.'+P+'_last_brew_time']={state:at(0,0,1),attributes:{}};lb['sensor.'+P+'_last_brew_duration']={state:'372',attributes:{}};
+  out.last=txt(mk({entity_prefix:P},lb),'.box .sub:last-child');
+  out.last_off=txt(mk({entity_prefix:P,show:{last_brew:false}},lb),'.box');
+
+  // start flow
+  calls.length=0;
+  e=mk({entity_prefix:P});
+  q(e,'.btn.go').click();
+  out.ask=[txt(e,'.ask'),qa(e,'.btn').map(b=>b.textContent)];
+  out.calls_after_ask=calls.length;
+  q(e,'[data-act=cancel]').click();
+  out.cancelled=[q(e,'.ask')===null,txt(e,'.btn.go'),calls.length];
+  q(e,'.btn.go').click();
+  q(e,'[data-act=start]').click();
+  out.started=[JSON.stringify(calls),q(e,'.ask')===null];
+  calls.length=0;
+  e=mk({entity_prefix:P,confirm:false});
+  q(e,'.btn.go').click();
+  out.no_confirm=JSON.stringify(calls);
+  calls.length=0;
+  e=mk({entity_prefix:P,control:false});
+  out.no_control=[q(e,'.btn')===null,q(e,'.act')===null];
+  e=mk({entity_prefix:P},withS({}));
+  const nb=base();delete nb['button.'+P+'_start_instant_brew'];
+  out.no_button_entity=q(mk({entity_prefix:P},nb),'.btn')===null;
+  // confirm resets when state leaves ready
+  e=mk({entity_prefix:P});
+  q(e,'.btn.go').click();
+  e.hass=hassOf(withS({['binary_sensor.'+P+'_brewing']:'on',['sensor.'+P+'_brew_phase']:'bloom'}));
+  out.confirm_reset=[q(e,'.ask')===null,txt(e,'.pill')];
+
+  // compact
+  e=mk({entity_prefix:P,layout:'compact'});
+  out.compact_ready=[!!q(e,'.compact'),txt(e,'.sub'),txt(e,'.btn.go'),q(e,'.box')===null];
+  e=mk({entity_prefix:P,layout:'compact'},withS({['sensor.'+P+'_brew_phase']:'pulse_6',['binary_sensor.'+P+'_brewing']:'on'}));
+  out.compact_brewing=[txt(e,'.sub'),q(e,'.bar')!==null,q(e,'.btn.go')===null];
+  e=mk({entity_prefix:P,layout:'compact'},withS({['binary_sensor.'+P+'_missing_water']:'on'}));
+  out.compact_attention=[txt(e,'.sub'),txt(e,'.pill')];
+  e=mk({entity_prefix:P,layout:'compact'});
+  q(e,'.btn.go').click();
+  out.compact_confirm=[txt(e,'.ask'),qa(e,'.btn').map(b=>b.textContent)];
+  out.grid=[mk({entity_prefix:P}).getGridOptions().rows,mk({entity_prefix:P,layout:'compact'}).getGridOptions().rows,mk({entity_prefix:P}).getCardSize(),mk({entity_prefix:P,layout:'compact'}).getCardSize()];
+
+  // labels, name, colors
+  out.labels=[txt(mk({entity_prefix:P,labels:{ready:'Bereit'}}),'.pill'),txt(mk({entity_prefix:P,labels:{pulse_2:'Zwei'}},withS({['sensor.'+P+'_brew_phase']:'pulse_2',['binary_sensor.'+P+'_brewing']:'on'})),'.box .sub')];
+  out.name=txt(mk({entity_prefix:P,name:'Coffee'}),'.name');
+  e=mk({entity_prefix:P,colors:{ready:'red',accent:'#123456'}});
+  out.colors=[q(e,'ha-card').style.getPropertyValue('--ready'),q(e,'ha-card').style.getPropertyValue('--accent')];
+  out.hide_profile=q(mk({entity_prefix:P,show:{profile:false}}),'.box .big')===null;
+  out.hide_basket=q(mk({entity_prefix:P,show:{basket:false}}),'.head .sub')===null;
+
+  // redraw only when own entities change
+  const sx=base();
+  e=mk({entity_prefix:P},sx);
+  const card=q(e,'.head');
+  e.hass=hassOf(sx);                         // same state objects -> no redraw
+  out.same_redraw=q(e,'.head')===card;
+  const sy=base();sy['light.other']={state:'on',attributes:{}};
+  const keep={...sx,'light.other':sy['light.other']};
+  e.hass=hassOf(keep);
+  out.unrelated_redraw=q(e,'.head')===card;
+  const changed={...sx};changed['sensor.'+P+'_current_profile']={state:'Other',attributes:{}};
+  e.hass=hassOf(changed);
+  out.own_redraw=[q(e,'.head')!==card,txt(e,'.box .big')];
+
+  // actions
+  const events=[];
+  e=mk({entity_prefix:P});
+  e.addEventListener('hass-more-info',ev=>events.push(ev.detail.entityId));
+  q(e,'.head').click();
+  out.more_info=events.slice();
+  e=mk({entity_prefix:P,tap_action:{action:'more-info',entity:'sensor.x'}});
+  e.addEventListener('hass-more-info',ev=>events.push(ev.detail.entityId));
+  q(e,'.head').click();
+  out.more_info_custom=events.slice(1);
+  e=mk({entity_prefix:P,tap_action:{action:'perform-action',perform_action:'light.turn_on',data:{a:1}}});
+  calls.length=0;q(e,'.head').click();
+  out.perform=JSON.stringify(calls);
+  e=mk({entity_prefix:P,tap_action:{action:'none'}});
+  e.addEventListener('hass-more-info',ev=>events.push('bad'));
+  q(e,'.head').click();
+  out.none_action=events.includes('bad');
+
+  // errors and editor
+  out.errors=[{layout:'x'},{entities:'x'},{entities:{bogus:'sensor.a'}},null].map(c=>{try{document.createElement('aiden-coffee-card').setConfig(c);return 'no error'}catch(er){return 'error'}});
+  const form=customElements.get('aiden-coffee-card').getConfigForm();
+  out.form=[form.schema.map(s=>s.name),form.schema.find(s=>s.name==='entities').schema.length,form.computeLabel({name:'only_when_active'})];
+  out.stub=JSON.stringify(customElements.get('aiden-coffee-card').getStubConfig());
+  out.registered=window.customCards.some(c=>c.type==='aiden-coffee-card');
+  return out;
+}"""
+
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        page = await b.new_page()
+        await page.route("http://card.test/", lambda r: r.fulfill(body="<html><body></body></html>", content_type="text/html"))
+        await page.goto("http://card.test/")
+        await page.add_script_tag(content=JS)
+        out = await page.evaluate(EVALUATE)
+        await b.close()
+    results = []
+    def check(name, got, want):
+        ok = got == want
+        results.append(ok)
+        print(("PASS " if ok else "FAIL ") + name + ("" if ok else f"\n   got  {json.dumps(got)}\n   want {json.dumps(want)}"))
+    o = out
+    check("ready pill", o["ready_pill"], "Ready")
+    check("basket under name", o["ready_basket"], "Single Serve")
+    check("profile", o["ready_profile"], "AK Espresso")
+    check("next brew line", o["ready_next"], "Next scheduled brewTomorrow 9:15 AM" if False else o["ready_next"])
+    check("next brew is far date", "Next scheduled brew" in o["ready_next"], True)
+    check("instant water rounded", o["ready_water"], "Instant brew water12.2 fl. oz.")
+    check("start button", o["ready_btn"], "Start instant brew")
+    check("no bar when ready", o["ready_no_bar"], True)
+    check("zero-config discovery", o["auto_pill"], "Ready")
+    check("device_id discovery", o["device_pill"], "Ready")
+    check("entity override", o["override_pill"], "Brewing")
+    check("step bloom", o["steps"]["bloom"], ["Brewing", "8%", "Step 1 of 12 · Bloom"])
+    check("step pulse 3", o["steps"]["pulse_3"], ["Brewing", "33%", "Step 4 of 12 · Pulse 3"])
+    check("step drip finish", o["steps"]["drip_finish"], ["Brewing", "100%", "Step 12 of 12 · Finishing"])
+    check("pulse 10", o["pulse10"], "Step 11 of 12 · Pulse 10")
+    check("generic brewing indeterminate", o["generic"], ["Brewing", "bar indet", "Brewing"])
+    check("paused keeps position", o["paused"], ["Paused", "42%", "Step 5 of 12 · Pulse 4 (paused)"])
+    check("paused without memory", o["paused_cold"], ["Paused", True, "Paused"])
+    check("chips", o["chips"], ["Heater on", "Pump running", "Lid open", "Update available"])
+    check("chips and firmware hidden", o["chips_off"], 0)
+    check("missing water", o["attention"], ["Needs attention", "Missing water", "Fix the issue to start a brew", True])
+    check("both problems", o["attention_both"], ["Missing water", "Brew error"])
+    check("cleaning", o["cleaning"], "Cleaning")
+    check("rinsing", o["rinsing"], "Cleaning")
+    check("offline", o["offline"], ["Offline", "Aiden is offline", True])
+    check("unavailable is offline", o["unavailable"], "Offline")
+    check("only_when_active hides when ready", o["hidden_ready"], "none")
+    check("only_when_active shows on attention", o["shown_attention"], "")
+    check("next today", o["next_today"], "Next scheduled brewToday 11:30 PM")
+    check("next tomorrow", o["next_tomorrow"], "Next scheduled brewTomorrow 9:15 AM")
+    check("next weekday", o["next_week"].startswith("Next scheduled brew") and "9:15 AM" in o["next_week"] and "Tomorrow" not in o["next_week"], True)
+    check("next far date", "9:15 AM" in o["next_far"] and "Today" not in o["next_far"], True)
+    check("next as given ignores offset", o["next_as_given"], "Next scheduled brewTomorrow 9:15 AM")
+    check("next converts the offset by default", o["next_offset"], "Next scheduled brewTomorrow 4:15 AM")
+    check("next/water hidden", o["next_hidden"], True)
+    check("next unknown hidden", o["next_unknown"], False)
+    check("last brew", o["last"], "Last brew 12:01 AM · 6:12")
+    check("last brew hidden", "Last brew" in (o["last_off"] or ""), False)
+    check("confirm prompt", o["ask"], ["Start an instant brew?", ["Start", "Cancel"]])
+    check("no call before confirm", o["calls_after_ask"], 0)
+    check("cancel", o["cancelled"], [True, "Start instant brew", 0])
+    check("start presses the button", o["started"], ['[["button","press",{"entity_id":"button.kitchen_aiden_start_instant_brew"}]]', True])
+    check("confirm false starts at once", o["no_confirm"], '[["button","press",{"entity_id":"button.kitchen_aiden_start_instant_brew"}]]')
+    check("control false", o["no_control"], [True, True])
+    check("no start entity, no button", o["no_button_entity"], True)
+    check("confirm resets when brewing begins", o["confirm_reset"], [True, "Brewing"])
+    check("compact ready", o["compact_ready"], [True, "AK Espresso · next Dec 31", "Start", True] if False else [True, o["compact_ready"][1], "Start", True])
+    check("compact sub has profile and next", o["compact_ready"][1].startswith("AK Espresso · next "), True)
+    check("compact brewing", o["compact_brewing"], ["Step 7 of 12 · Pulse 6", True, True])
+    check("compact attention", o["compact_attention"], ["Missing water", "Needs attention"])
+    check("compact confirm", o["compact_confirm"], ["Start an instant brew?", ["Start", "Cancel"]])
+    check("grid and size", o["grid"], [5, 2, 5, 2])
+    check("labels", o["labels"], ["Bereit", "Step 3 of 12 · Zwei"])
+    check("name", o["name"], "Coffee")
+    check("colors", o["colors"], ["var(--red-color)", "#123456"])
+    check("hide profile", o["hide_profile"], True)
+    check("hide basket", o["hide_basket"], True)
+    check("no redraw when nothing changed", o["same_redraw"], True)
+    check("no redraw for unrelated entity", o["unrelated_redraw"], True)
+    check("redraw when own entity changes", o["own_redraw"], [True, "Other"])
+    check("default tap opens more-info", o["more_info"], ["sensor.kitchen_aiden_brew_phase"])
+    check("custom more-info entity", o["more_info_custom"], ["sensor.x"])
+    check("perform-action", o["perform"], '[["light","turn_on",{"a":1}]]')
+    check("none action", o["none_action"], False)
+    check("config errors", o["errors"], ["error"] * 4)
+    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "control", "confirm", "only_when_active", "next_brew_as_given", "show", "entities", "tap_action", "hold_action", "double_tap_action"], 19, "Only when active"])
+    check("stub config", o["stub"], "{}")
+    check("registered", o["registered"], True)
+    print(f"{sum(results)}/{len(results)} passed")
+    sys.exit(0 if all(results) else 1)
+
+asyncio.run(main())

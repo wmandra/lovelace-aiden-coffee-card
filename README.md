@@ -1,0 +1,148 @@
+# Aiden Coffee Card
+
+A Home Assistant dashboard card for the [Fellow Aiden](https://fellowproducts.com/products/aiden-precision-coffee-maker)
+coffee brewer. It shows the brewer's state, brew progress, the current profile,
+the next scheduled brew, and a start button for an instant brew. It uses the
+entities of the Fellow Aiden Home Assistant integration (a HACS custom
+integration); this card does not talk to the brewer itself.
+
+> **Status:** early release. Options may change between versions.
+
+## Features
+
+- A state pill: ready, brewing, paused, cleaning (including rinsing), needs
+  attention (missing water or a brew error) and offline (no cloud connection).
+- Brew progress: the brew phase sensor (bloom, ten pulses, finish) drives a
+  12-step progress bar. A plain `brewing` phase shows an unlabeled bar, and a
+  paused brew holds its last position.
+- Current profile, basket, next scheduled brew (Today, Tomorrow, weekday, or
+  date), instant brew water, and last brew time and duration.
+- Chips while they matter: heater on, pump running, lid open, firmware update
+  available.
+- A start button for an instant brew, with an inline confirmation. It can be
+  switched off completely for a read-only card.
+- Two layouts: a full card and a compact row.
+- Optional `only_when_active`: hide the card while the brewer is ready.
+- Finds the entities for you from the device or an entity prefix, with
+  per-entity overrides.
+- Colors accept CSS values or bare theme names (`red`, `primary`).
+- Card-level tap, hold and double-tap actions (more-info by default).
+- Follows the theme; no card_mod needed. Visual editor support.
+
+## Requirements
+
+The Fellow Aiden integration, which provides sensors, binary sensors, a
+calendar and a start button for each brewer. The card reads the entities listed
+under [Entity roles](#entity-roles). Any that you have disabled are skipped.
+
+## Installation
+
+### HACS (custom repository)
+
+1. In HACS, add `https://github.com/wmandra/lovelace-aiden-coffee-card` as a
+   custom repository with the dashboard (frontend) category.
+2. Install **Aiden Coffee Card** and reload the browser.
+
+### Manual
+
+1. Copy `lovelace-aiden-coffee-card.js` into your `config/www/` folder.
+2. Add it as a dashboard resource of type *JavaScript module*:
+   `/local/lovelace-aiden-coffee-card.js`.
+
+## Configuration
+
+Minimal (finds the brewer when there is only one):
+
+```yaml
+type: custom:aiden-coffee-card
+```
+
+With an entity prefix and a compact row:
+
+```yaml
+type: custom:aiden-coffee-card
+entity_prefix: kitchen_aiden
+name: Coffee
+layout: compact
+confirm: true
+```
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity_prefix` | none | The part between the domain and the role, for example `kitchen_aiden` for `sensor.kitchen_aiden_brew_phase`. |
+| `device_id` | none | The Aiden device. Entities are found by name from the device's entities. |
+| `name` | `Aiden` | Heading. |
+| `layout` | `full` | `full` or `compact`. |
+| `only_when_active` | `false` | Hide the card while the brewer is ready. |
+| `control` | `true` | Show the start button. `false` makes the card read-only. |
+| `confirm` | `true` | Ask before starting a brew. |
+| `show.profile`, `show.basket`, `show.next_brew`, `show.instant_water`, `show.chips`, `show.last_brew`, `show.firmware` | `true` | Show or hide each item. |
+| `next_brew_as_given` | `false` | Read the next brew's clock time as given and ignore its time zone offset. See the note below. |
+| `labels` | see below | Text for a state or phase, for example `ready: Bereit` or `bloom: Bloom`. |
+| `entities` | none | Override a role with an entity id. |
+| `tap_action`, `hold_action`, `double_tap_action` | more-info on tap | Actions for the header. The default opens the brew phase sensor. |
+| `colors` | theme colors | `ready`, `brewing`, `attention`, `cleaning`, `offline`, `icon`, `accent`, `secondary`. |
+
+If more than one source is given, an `entities` override wins, then
+`entity_prefix`, then `device_id`. With none of them the card uses the first
+`sensor.*_brew_phase` it finds.
+
+### Entity roles
+
+| Role | Entity (suffix) |
+| --- | --- |
+| `brew_phase` | `sensor.<prefix>_brew_phase` |
+| `brewing` | `binary_sensor.<prefix>_brewing` |
+| `cleaning` | `binary_sensor.<prefix>_cleaning` |
+| `rinsing` | `binary_sensor.<prefix>_rinsing` |
+| `brew_error` | `binary_sensor.<prefix>_brew_error` |
+| `missing_water` | `binary_sensor.<prefix>_missing_water` |
+| `cloud` | `binary_sensor.<prefix>_cloud_connection` |
+| `heater`, `pump`, `lid` | `binary_sensor.<prefix>_heater`, `_pump`, `_lid` |
+| `firmware` | `binary_sensor.<prefix>_firmware_update_available` |
+| `profile`, `basket` | `sensor.<prefix>_current_profile`, `_basket` |
+| `next_brew` | `sensor.<prefix>_next_scheduled_brew` |
+| `instant_water` | `sensor.<prefix>_instant_brew_water` |
+| `last_brew_time`, `last_brew_duration` | `sensor.<prefix>_last_brew_time`, `_last_brew_duration` |
+| `schedule` | `calendar.<prefix>_brew_schedule` |
+| `start_button` | `button.<prefix>_start_instant_brew` |
+
+### States
+
+The state pill follows this order: offline (cloud connection off, or the brew
+phase and brewing sensors unavailable), needs attention (brew error or missing
+water), cleaning (cleaning or rinsing), paused, brewing, then ready. The start
+button appears only while the state is ready. Default labels are Ready,
+Brewing, Paused, Cleaning, Needs attention and Offline; phases show as Bloom,
+Pulse 1 to Pulse 10 and Finishing.
+
+### Notes
+
+- The card starts a brew only through the integration's instant brew button and
+  has no brew settings. The instant brew water amount is display only.
+- The next scheduled brew's time arrives with a UTC offset. If your schedule
+  shows the right clock time but the card is off by your offset, set
+  `next_brew_as_given: true`.
+- Brew progress comes from the phase names, not from a timer, so the bar steps
+  rather than moving smoothly.
+
+## Development
+
+Syntax check and browser tests (stubbed Home Assistant, headless Chromium):
+
+```sh
+node --check lovelace-aiden-coffee-card.js
+pip install playwright
+playwright install chromium
+python tests/test_card.py
+```
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+Developed with the assistance of Claude.ai.
