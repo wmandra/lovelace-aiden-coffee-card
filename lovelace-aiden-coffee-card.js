@@ -20,6 +20,10 @@
 //     last_brew: true
 //     firmware: true
 //   next_brew_as_given: false           # read the clock time as given, ignoring its offset
+//   width: 70%                          # px or a CSS length; default is the full width
+//   height: 300                         # px or a CSS length, or auto; extra content is clipped
+//   margin: 0 30% 0 0                   # px or CSS shorthand ("0 auto" centers a narrower card)
+//   padding: 10px 16px 16px             # px or CSS shorthand; default 16px
 //   labels:                             # text per state or phase
 //     ready: Ready
 //     bloom: Bloom
@@ -102,6 +106,57 @@ const BAD = ["unknown", "unavailable", "", "none"];
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// Sizes and spacing: a number is pixels; a string is one to four CSS lengths
+// (px, rem, em, %, vh, vw, dvh, svh, lvh, vmin, vmax, calc(...), var(...), and
+// 0). `auto` is accepted where it makes sense, negative values only for margin.
+const CSS_LENGTH = /^-?(?:\d+\.?\d*|\.\d+)(?:px|rem|em|%|vh|vw|dvh|svh|lvh|vmin|vmax)$/;
+
+function cssTokens(text) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of text.trim()) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// Returns the CSS value for a size option, or null when it is not set. Throws
+// a readable error for anything else.
+function cssBox(value, name, { max = 1, auto = false, negative = false } = {}) {
+  if (value === undefined || value === null || value === "") return null;
+  const bad = () =>
+    new Error(
+      `aiden-coffee-card: '${name}' must be a number of pixels or ${max > 1 ? "one to four CSS lengths" : "a CSS length"} such as ${max > 1 ? '16, "0 auto" or "0 30% 0 0"' : '300, "70%" or "calc(100% - 20px)"'}.`
+    );
+  const tokens = typeof value === "number" ? [String(value)] : typeof value === "string" ? cssTokens(value) : [];
+  if (!tokens.length || tokens.length > max) throw bad();
+  const out = tokens.map((tok) => {
+    if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(tok)) {
+      const n = Number(tok);
+      if (n < 0 && !negative) throw bad();
+      if (n === 0 && name === "width") throw bad();
+      return n === 0 ? "0" : `${n}px`;
+    }
+    if (CSS_LENGTH.test(tok)) {
+      if (tok.startsWith("-") && !negative) throw bad();
+      return tok;
+    }
+    if (tok === "auto" && auto) return tok;
+    if (/^(calc|var|min|max|clamp)\(.+\)$/.test(tok)) return tok;
+    throw bad();
+  });
+  return out.join(" ");
+}
+
 class AidenCoffeeCard extends HTMLElement {
   constructor() {
     super();
@@ -131,6 +186,10 @@ class AidenCoffeeCard extends HTMLElement {
         if (!ROLES[k]) throw new Error(`aiden-coffee-card: unknown entity role '${k}'.`);
       });
     }
+    cssBox(config.width, "width", { auto: true });
+    cssBox(config.height, "height", { auto: true });
+    cssBox(config.margin, "margin", { max: 4, auto: true, negative: true });
+    cssBox(config.padding, "padding", { max: 4 });
     this._config = {
       layout: "full",
       control: true,
@@ -418,11 +477,33 @@ class AidenCoffeeCard extends HTMLElement {
     `;
     this.shadowRoot.innerHTML = `<style>${style}</style><ha-card></ha-card>`;
     this._card = this.shadowRoot.querySelector("ha-card");
+    this._applyLayout();
     this._applyColors();
     if (this._hass) {
       this._resolve();
       this._render();
     }
+  }
+
+  // Width, height, margin and padding of the card. With a height the card is
+  // exactly that tall and anything that does not fit is clipped, not scrolled.
+  _applyLayout() {
+    const c = this._config;
+    const st = this._card.style;
+    const width = cssBox(c.width, "width", { auto: true });
+    const height = cssBox(c.height, "height", { auto: true });
+    const margin = cssBox(c.margin, "margin", { max: 4, auto: true, negative: true });
+    const padding = cssBox(c.padding, "padding", { max: 4 });
+    if (width) {
+      st.width = width;
+      st.maxWidth = "100%";
+    }
+    if (height) {
+      st.height = height;
+      if (height !== "auto") st.overflow = "hidden";
+    }
+    if (margin) st.margin = margin;
+    if (padding) st.padding = padding;
   }
 
   _applyColors() {
@@ -725,6 +806,18 @@ class AidenCoffeeCard extends HTMLElement {
           name: "entities",
           title: "Entity overrides",
           schema: Object.keys(ROLES).map(ent),
+        },
+        {
+          type: "expandable",
+          name: "appearance",
+          title: "Size and spacing",
+          flatten: true,
+          schema: [
+            { name: "width", selector: { text: {} } },
+            { name: "height", selector: { text: {} } },
+            { name: "margin", selector: { text: {} } },
+            { name: "padding", selector: { text: {} } },
+          ],
         },
         { name: "tap_action", selector: { ui_action: {} } },
         { name: "hold_action", selector: { ui_action: {} } },

@@ -80,6 +80,10 @@ confirm: true
 | `confirm` | `true` | Ask before starting a brew. |
 | `show.profile`, `show.basket`, `show.next_brew`, `show.instant_water`, `show.chips`, `show.last_brew`, `show.firmware` | `true` | Show or hide each item. |
 | `next_brew_as_given` | `false` | Read the next brew's clock time as given and ignore its time zone offset. See the note below. |
+| `width` | full width | A number of pixels or a CSS length such as `70%`. Never wider than the space the card is in. |
+| `height` | follows the layout | A number of pixels or a CSS length, or `auto` to fit the content. With a number or length the card is exactly that tall and anything that does not fit is clipped, never scrolled. |
+| `margin` | none | A number of pixels or one to four CSS lengths, for example `"0 30% 0 0"` or `"0 auto"` (centers a narrower card). Percentages are of the space the card is in. Negative values are allowed. |
+| `padding` | `16px` | A number of pixels or one to four CSS lengths. |
 | `labels` | see below | Text for a state or phase, for example `ready: Bereit` or `bloom: Bloom`. |
 | `entities` | none | Override a role with an entity id. |
 | `tap_action`, `hold_action`, `double_tap_action` | more-info on tap | Actions for the header. The default opens the brew phase sensor. |
@@ -88,6 +92,21 @@ confirm: true
 If more than one source is given, an `entities` override wins, then
 `entity_prefix`, then `device_id`. With none of them the card uses the first
 `sensor.*_brew_phase` it finds.
+
+### Size and spacing
+
+`width`, `height`, `margin` and `padding` work the same at every screen width.
+There are no breakpoints inside the card; to change them on a phone, show a
+second card with a visibility rule. A bad value is a configuration error that
+names the option.
+
+```yaml
+type: custom:aiden-coffee-card
+entity_prefix: kitchen_aiden
+height: auto
+margin: "0 30% 0 0"
+padding: "10px 16px 16px"
+```
 
 ### Entity roles
 

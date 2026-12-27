@@ -207,6 +207,18 @@ EVALUATE = """async()=>{
   const form=customElements.get('aiden-coffee-card').getConfigForm();
   out.form=[form.schema.map(s=>s.name),form.schema.find(s=>s.name==='entities').schema.length,form.computeLabel({name:'only_when_active'})];
   out.stub=JSON.stringify(customElements.get('aiden-coffee-card').getStubConfig());
+  // width, height, margin, padding (ha-card is a block in Home Assistant)
+  if(!customElements.get('ha-card'))customElements.define('ha-card',class extends HTMLElement{connectedCallback(){this.style.display='block'}});
+  const box=(cfg,w=600)=>{const d=document.createElement('div');d.style.cssText='width:'+w+'px;position:relative';document.body.appendChild(d);const x=document.createElement('aiden-coffee-card');d.appendChild(x);x.setConfig({entity_prefix:P,...cfg});x.hass=hassOf(base());const c=q(x,'ha-card');const r=c.getBoundingClientRect(),dr=d.getBoundingClientRect(),cs=getComputedStyle(c);return {w:Math.round(r.width),h:Math.round(r.height),left:Math.round(r.left-dr.left),ml:cs.marginLeft,mr:cs.marginRight,mt:cs.marginTop,mb:cs.marginBottom,pt:cs.paddingTop,pr:cs.paddingRight,pb:cs.paddingBottom,pl:cs.paddingLeft,ov:cs.overflowY,clipped:c.scrollHeight>c.clientHeight,inline:c.getAttribute('style')||''}};
+  out.lay_default=box({});
+  out.lay_width=[box({width:'70%'}).w,box({width:300}).w,box({width:'300'}).w,box({width:900}).w,box({width:'auto'}).w,box({width:'calc(100% - 100px)'}).w,box({width:'20em'}).w>0];
+  out.lay_height=(()=>{const a=box({height:120});const b=box({height:'auto'});const c=box({height:'30vh'});return [[a.h,a.ov,a.clipped],[b.inline.includes('height: auto'),b.h>150,b.ov],Math.round(c.h)===Math.round(innerHeight*0.3)]})();
+  out.lay_margin=(()=>{const a=box({margin:'0 30% 0 0'});const b=box({margin:'0 auto',width:300});const c=box({margin:10});const d=box({margin:-16});const e2=box({margin:'4px 8px'});const f=box({margin:'0 15%'});return [[a.mr,a.w,a.ml],[b.left,b.w],[c.ml,c.mr,c.mt,c.mb],[d.ml,d.mr],[e2.mt,e2.mr,e2.mb,e2.ml],[f.ml,f.mr,f.w]]})();
+  out.lay_padding=(()=>{const a=box({padding:10});const b=box({padding:'10px 16px 20px'});const c=box({padding:0});return [[a.pt,a.pr,a.pb,a.pl],[b.pt,b.pr,b.pb,b.pl],[c.pt,c.pl]]})();
+  out.lay_unset_default=(()=>{const a=box({});return [a.pt,a.pl,a.inline,a.h>100]})();
+  out.lay_errors=[{width:0},{width:-5},{width:'abc'},{width:'1px 2px'},{height:{}},{height:-1},{margin:'1 2 3 4 5'},{margin:'a'},{padding:-4},{padding:'auto'},{padding:'1px auto'},{margin:true}].map(c=>{try{document.createElement('aiden-coffee-card').setConfig({entity_prefix:P,...c});return 'no error'}catch(er){return er.message.startsWith("aiden-coffee-card: '")?'error':er.message}});
+  out.lay_valid=[{margin:'auto'},{margin:'var(--m) 0'},{padding:'calc(1px + 2px) 4px'},{height:'min(50vh, 300px)'},{width:'0.5em'},{margin:'-8px'},{padding:'0'}].map(c=>{try{document.createElement('aiden-coffee-card').setConfig({entity_prefix:P,...c});return 'ok'}catch(er){return er.message}});
+  out.lay_message=(()=>{try{document.createElement('aiden-coffee-card').setConfig({width:'abc'})}catch(er){return er.message}})();
   out.registered=window.customCards.some(c=>c.type==='aiden-coffee-card');
   return out;
 }"""
@@ -291,7 +303,26 @@ async def main():
     check("perform-action", o["perform"], '[["light","turn_on",{"a":1}]]')
     check("none action", o["none_action"], False)
     check("config errors", o["errors"], ["error"] * 4)
-    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "control", "confirm", "only_when_active", "next_brew_as_given", "show", "entities", "tap_action", "hold_action", "double_tap_action"], 19, "Only when active"])
+    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "control", "confirm", "only_when_active", "next_brew_as_given", "show", "entities", "appearance", "tap_action", "hold_action", "double_tap_action"], 19, "Only when active"])
+    d = o["lay_default"]
+    check("no size options: full width, default padding, no size styles", [d["w"], d["pt"], d["pl"], any(k in d["inline"] for k in ("width", "height", "margin", "padding")), o["lay_unset_default"][3]], [600, "16px", "16px", False, True])
+    check("width: percent, number, numeric text, capped at the container, auto, calc", o["lay_width"], [420, 300, 300, 600, 600, 500, True])
+    ah, ht, vh = o["lay_height"]
+    check("height: exact, clipped, never scrolls", ah, [120, "hidden", True])
+    check("height: auto sets auto and does not clip", [ht[0], ht[1]], [True, True])
+    check("height: a CSS length", vh, True)
+    m = o["lay_margin"]
+    check("margin right as a percent of the container", m[0], ["180px", 420, "0px"])
+    check("margin 0 auto centers a narrower card", m[1], [150, 300])
+    check("margin number is all sides", m[2], ["10px", "10px", "10px", "10px"])
+    check("negative margin", m[3], ["-16px", "-16px"])
+    check("margin shorthand: two and four values", [m[4], m[5][:2]], [["4px", "8px", "4px", "8px"], ["90px", "90px"]])
+    check("margin 0 15% narrows the card", m[5][2], 420)
+    p_ = o["lay_padding"]
+    check("padding number, shorthand and zero", p_, [["10px", "10px", "10px", "10px"], ["10px", "16px", "20px", "16px"], ["0px", "0px"]])
+    check("bad size values are errors", o["lay_errors"], ["error"] * 12)
+    check("valid size values", o["lay_valid"], ["ok"] * 7)
+    check("size error message", o["lay_message"], "aiden-coffee-card: 'width' must be a number of pixels or a CSS length such as 300, \"70%\" or \"calc(100% - 20px)\".")
     check("stub config", o["stub"], "{}")
     check("registered", o["registered"], True)
     print(f"{sum(results)}/{len(results)} passed")
