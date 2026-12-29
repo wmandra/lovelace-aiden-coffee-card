@@ -221,6 +221,7 @@ EVALUATE = """async()=>{
   out.lay_valid=[{margin:'auto'},{margin:'var(--m) 0'},{padding:'calc(1px + 2px) 4px'},{height:'min(50vh, 300px)'},{width:'0.5em'},{margin:'-8px'},{padding:'0'}].map(c=>{try{document.createElement('aiden-coffee-card').setConfig({entity_prefix:P,...c});return 'ok'}catch(er){return er.message}});
   out.lay_message=(()=>{try{document.createElement('aiden-coffee-card').setConfig({width:'abc'})}catch(er){return er.message}})();
   out.registered=window.customCards.some(c=>c.type==='aiden-coffee-card');
+  out.preview=(window.customCards.find(c=>c.type==='aiden-coffee-card')||{}).preview;
   return out;
 }"""
 
@@ -333,6 +334,7 @@ async def main():
     check("size error message", o["lay_message"], "aiden-coffee-card: 'width' must be a number of pixels or a CSS length such as 300, \"70%\" or \"calc(100% - 20px)\".")
     check("stub config", o["stub"], "{}")
     check("registered", o["registered"], True)
+    check("picker preview", o["preview"], True)
     print(f"{sum(results)}/{len(results)} passed")
     sys.exit(0 if all(results) else 1)
 

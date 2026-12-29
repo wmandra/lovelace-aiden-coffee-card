@@ -27,7 +27,7 @@ integration); this card does not talk to the brewer itself.
   per-entity overrides.
 - Colors accept CSS values or bare theme names (`red`, `primary`).
 - Card-level tap, hold and double-tap actions (more-info by default).
-- Follows the theme; no card_mod needed. Visual editor support, with Behavior, Show, Entity overrides, Size and spacing and Interactions as collapsible sections.
+- Follows the theme; no card_mod needed. Live preview in the card picker (it finds your brewer by itself). Visual editor support, with Behavior, Show, Entity overrides, Size and spacing and Interactions as collapsible sections.
 
 ## Requirements
 

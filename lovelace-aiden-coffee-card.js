@@ -855,4 +855,5 @@ window.customCards.push({
   type: "aiden-coffee-card",
   name: "Aiden Coffee Card",
   description: "Status, brew progress, next scheduled brew and a start button for a Fellow Aiden brewer.",
+  preview: true,
 });
