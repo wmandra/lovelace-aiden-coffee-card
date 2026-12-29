@@ -205,6 +205,7 @@ EVALUATE = """async()=>{
   // errors and editor
   out.errors=[{layout:'x'},{entities:'x'},{entities:{bogus:'sensor.a'}},null].map(c=>{try{document.createElement('aiden-coffee-card').setConfig(c);return 'no error'}catch(er){return 'error'}});
   const form=customElements.get('aiden-coffee-card').getConfigForm();
+  out.sections=form.schema.filter(s=>s.type==='expandable').map(s=>[s.name,s.title,s.flatten===true,s.schema.map(x=>x.name)]);
   out.form=[form.schema.map(s=>s.name),form.schema.find(s=>s.name==='entities').schema.length,form.computeLabel({name:'only_when_active'})];
   out.stub=JSON.stringify(customElements.get('aiden-coffee-card').getStubConfig());
   // width, height, margin, padding (ha-card is a block in Home Assistant)
@@ -303,7 +304,14 @@ async def main():
     check("perform-action", o["perform"], '[["light","turn_on",{"a":1}]]')
     check("none action", o["none_action"], False)
     check("config errors", o["errors"], ["error"] * 4)
-    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "control", "confirm", "only_when_active", "next_brew_as_given", "show", "entities", "appearance", "tap_action", "hold_action", "double_tap_action"], 19, "Only when active"])
+    check("editor sections", o["sections"], [
+        ["behavior", "Behavior", True, ["control", "confirm", "only_when_active", "next_brew_as_given"]],
+        ["show", "Show", False, ["profile", "basket", "next_brew", "instant_water", "chips", "last_brew", "firmware"]],
+        ["entities", "Entity overrides", False, o["sections"][2][3]],
+        ["appearance", "Size and spacing", True, ["width", "height", "margin", "padding"]],
+        ["interactions", "Interactions", True, ["tap_action", "hold_action", "double_tap_action"]],
+    ])
+    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "behavior", "show", "entities", "appearance", "interactions"], 19, "Only when active"])
     d = o["lay_default"]
     check("no size options: full width, default padding, no size styles", [d["w"], d["pt"], d["pl"], any(k in d["inline"] for k in ("width", "height", "margin", "padding")), o["lay_unset_default"][3]], [600, "16px", "16px", False, True])
     check("width: percent, number, numeric text, capped at the container, auto, calc", o["lay_width"], [420, 300, 300, 600, 600, 500, True])
