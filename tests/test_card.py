@@ -160,6 +160,33 @@ EVALUATE = """async()=>{
   e=mk({entity_prefix:P,layout:'compact'});
   q(e,'.btn.go').click();
   out.compact_confirm=[txt(e,'.ask'),qa(e,'.btn').map(b=>b.textContent)];
+  // wide
+  const cellsOf=(e)=>qa(e,'.wgrid .box').map(b=>[...b.querySelectorAll('.sub,.big')].map(x=>x.textContent.trim()).join('|'));
+  const wideSt=()=>withS({['sensor.'+P+'_next_scheduled_brew']:at(1,9,15),['sensor.'+P+'_last_brew_time']:at(0,0,1),['sensor.'+P+'_last_brew_duration']:'372'});
+  e=mk({entity_prefix:P,layout:'wide'},wideSt());
+  out.wide_cells=cellsOf(e).map(c=>c.split('|')[0]);
+  out.wide_vals=[cellsOf(e)[0],cellsOf(e)[2],cellsOf(e)[3]];
+  out.wide_n=[q(e,'.wgrid').style.getPropertyValue('--n'),!!q(e,'.head'),txt(e,'.head .sub'),txt(e,'.pill'),txt(e,'.btn.go'),q(e,'.sched')===null];
+  out.wide_hide=[
+    cellsOf(mk({entity_prefix:P,layout:'wide',show:{profile:false}},wideSt())).map(c=>c.split('|')[0]),
+    cellsOf(mk({entity_prefix:P,layout:'wide',show:{next_brew:false}},wideSt())).map(c=>c.split('|')[0]),
+    cellsOf(mk({entity_prefix:P,layout:'wide',show:{instant_water:false}},wideSt())).map(c=>c.split('|')[0]),
+    cellsOf(mk({entity_prefix:P,layout:'wide',show:{last_brew:false}},wideSt())).map(c=>c.split('|')[0]),
+    q(mk({entity_prefix:P,layout:'wide',show:{profile:false,next_brew:false,instant_water:false,last_brew:false}},wideSt()),'.wgrid')===null,
+    txt(mk({entity_prefix:P,layout:'wide',show:{basket:false}},wideSt()),'.head .sub')
+  ];
+  e=mk({entity_prefix:P,layout:'wide'},withS({['sensor.'+P+'_brew_phase']:'pulse_4',['binary_sensor.'+P+'_brewing']:'on',['binary_sensor.'+P+'_heater']:'on',['sensor.'+P+'_next_scheduled_brew']:at(1,9,15)}));
+  out.wide_brewing=[q(e,'.wgrid .box.span .bar')!==null,txt(e,'.wgrid .box.span .sub'),q(e,'.wgrid').style.getPropertyValue('--n'),qa(e,'.chip').map(c=>c.textContent),q(e,'.btn.go')===null,txt(e,'.pill')];
+  e=mk({entity_prefix:P,layout:'wide'},withS({['binary_sensor.'+P+'_missing_water']:'on'}));
+  out.wide_attention=[txt(e,'.box.warn'),txt(e,'.note'),q(e,'.btn.go')===null];
+  e=mk({entity_prefix:P,layout:'wide'});
+  q(e,'.btn.go').click();
+  out.wide_confirm=[txt(e,'.ask'),qa(e,'.btn').map(b=>b.textContent)];
+  out.wide_nocontrol=q(mk({entity_prefix:P,layout:'wide',control:false}),'.btn')===null;
+  out.layout_opts=customElements.get('aiden-coffee-card').getConfigForm().schema.find(x=>x.name==='layout').selector.select.options.map(o=>o.value);
+  out.wide_ok=(()=>{try{document.createElement('aiden-coffee-card').setConfig({layout:'wide'});return 'ok'}catch(er){return er.message}})();
+  out.wide_bad=(()=>{try{document.createElement('aiden-coffee-card').setConfig({layout:'tall'});return 'ok'}catch(er){return er.message}})();
+  out.wide_grid=[mk({entity_prefix:P,layout:'wide'}).getGridOptions().rows,mk({entity_prefix:P,layout:'wide'}).getCardSize()];
   out.grid=[mk({entity_prefix:P}).getGridOptions().rows,mk({entity_prefix:P,layout:'compact'}).getGridOptions().rows,mk({entity_prefix:P}).getCardSize(),mk({entity_prefix:P,layout:'compact'}).getCardSize()];
 
   // labels, name, colors
@@ -292,6 +319,19 @@ async def main():
     check("compact attention", o["compact_attention"], ["Missing water", "Needs attention"])
     check("compact confirm", o["compact_confirm"], ["Start an instant brew?", ["Start", "Cancel"]])
     check("grid and size", o["grid"], [5, 2, 5, 2])
+    check("wide: every item is a box in the grid", o["wide_cells"], ["Profile", "Next brew", "Instant brew water", "Last brew"])
+    check("wide: values", [o["wide_vals"][0], o["wide_vals"][1].split("|")[0], o["wide_vals"][2].split("|")[0]], ["Profile|AK Espresso", "Instant brew water", "Last brew"])
+    check("wide: last brew drops its prefix", o["wide_vals"][2].startswith("Last brew|") and "Last brew Last" not in o["wide_vals"][2] and o["wide_vals"][2].count("Last brew") == 1, True)
+    check("wide: count, header, pill, button, no stacked lines", [o["wide_n"][0], o["wide_n"][1], o["wide_n"][3], o["wide_n"][4], o["wide_n"][5]], ["4", True, "Ready", "Start instant brew", True])
+    check("wide: show options hide their box", o["wide_hide"][:4], [["Next brew", "Instant brew water", "Last brew"], ["Profile", "Instant brew water", "Last brew"], ["Profile", "Next brew", "Last brew"], ["Profile", "Next brew", "Instant brew water"]])
+    check("wide: no boxes, no grid; basket option still works", [o["wide_hide"][4], o["wide_hide"][5]], [True, None])
+    check("wide: brewing profile box spans with the bar", [o["wide_brewing"][0], o["wide_brewing"][1], o["wide_brewing"][2], o["wide_brewing"][3], o["wide_brewing"][4], o["wide_brewing"][5]], [True, "Step 5 of 12 · Pulse 4", "2", ["Heater on"], True, "Brewing"])
+    check("wide: attention", o["wide_attention"], ["Missing water", "Fix the issue to start a brew", True])
+    check("wide: confirm", o["wide_confirm"], ["Start an instant brew?", ["Start", "Cancel"]])
+    check("wide: control false", o["wide_nocontrol"], True)
+    check("wide: grid options and size", o["wide_grid"], [3, 3])
+    check("editor offers the wide layout", o["layout_opts"], ["full", "compact", "wide"])
+    check("layout wide is accepted, others name the choices", [o["wide_ok"], o["wide_bad"]], ["ok", "aiden-coffee-card: 'layout' must be full, compact or wide."])
     check("labels", o["labels"], ["Bereit", "Step 3 of 12 · Zwei"])
     check("name", o["name"], "Coffee")
     check("colors", o["colors"], ["var(--red-color)", "#123456"])

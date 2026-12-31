@@ -7,7 +7,7 @@
 //   device_id: abc123                   # or pick the device (entities are found by name)
 //                                       # (leave both out when there is one Aiden)
 //   name: Aiden                         # optional heading
-//   layout: full                        # full | compact
+//   layout: full                        # full | compact | wide
 //   only_when_active: false             # hide the card while the brewer is ready
 //   control: true                       # show the start button
 //   confirm: true                       # ask before starting a brew
@@ -175,8 +175,8 @@ class AidenCoffeeCard extends HTMLElement {
     if (!config || typeof config !== "object") {
       throw new Error("aiden-coffee-card: invalid configuration.");
     }
-    if (config.layout && !["full", "compact"].includes(config.layout)) {
-      throw new Error("aiden-coffee-card: 'layout' must be full or compact.");
+    if (config.layout && !["full", "compact", "wide"].includes(config.layout)) {
+      throw new Error("aiden-coffee-card: 'layout' must be full, compact or wide.");
     }
     if (config.entities && typeof config.entities !== "object") {
       throw new Error("aiden-coffee-card: 'entities' must be a mapping of role to entity id.");
@@ -223,14 +223,18 @@ class AidenCoffeeCard extends HTMLElement {
     return this._config.layout === "compact";
   }
 
+  _wide() {
+    return this._config.layout === "wide";
+  }
+
   getCardSize() {
-    return this._compact() ? 2 : 5;
+    return this._compact() ? 2 : this._wide() ? 3 : 5;
   }
 
   getGridOptions() {
-    return this._compact()
-      ? { columns: 12, min_columns: 4, rows: 2, min_rows: 1 }
-      : { columns: 12, min_columns: 4, rows: 5, min_rows: 3 };
+    if (this._compact()) return { columns: 12, min_columns: 4, rows: 2, min_rows: 1 };
+    if (this._wide()) return { columns: 12, min_columns: 4, rows: 3, min_rows: 2 };
+    return { columns: 12, min_columns: 4, rows: 5, min_rows: 3 };
   }
 
   // ----- entity discovery -------------------------------------------------
@@ -473,6 +477,10 @@ class AidenCoffeeCard extends HTMLElement {
       .ask { font-size: 13px; color: var(--primary-text-color); flex: 1; }
       .compact { display: flex; align-items: center; gap: 12px; }
       .compact .btn { flex: none; padding: 6px 14px; }
+      .wgrid { display: grid; gap: 10px; margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(max(130px, calc(100% / var(--n, 1) - 10px)), 1fr)); }
+      .wgrid .box { margin-top: 0; min-width: 0; }
+      .wgrid .box.span { grid-column: 1 / -1; }
+      .wgrid .big { overflow-wrap: anywhere; }
       .hidden { display: none; }
     `;
     this.shadowRoot.innerHTML = `<style>${style}</style><ha-card></ha-card>`;
@@ -545,9 +553,12 @@ class AidenCoffeeCard extends HTMLElement {
     }
     if (show.firmware && this._on("firmware")) chips.push(["Update available", false]);
 
+    const data = { name, pill, profile, basket, next, water, last, m, canStart, attention, chips };
     this._card.innerHTML = this._compact()
       ? this._htmlCompact({ name, pill, profile, next, m, canStart })
-      : this._htmlFull({ name, pill, profile, basket, next, water, last, m, canStart, attention, chips });
+      : this._wide()
+        ? this._htmlWide(data)
+        : this._htmlFull(data);
     this._bind();
   }
 
@@ -605,6 +616,45 @@ class AidenCoffeeCard extends HTMLElement {
     if (next) lines.push(`<div class="line"><span class="k">Next scheduled brew</span><span>${esc(next)}</span></div>`);
     if (water) lines.push(`<div class="line"><span class="k">Instant brew water</span><span>${esc(water)}</span></div>`);
     if (lines.length) body += `<div class="box sched">${lines.join("")}</div>`;
+    if (chips.length) {
+      body += `<div class="chips">${chips
+        .map(([t, w]) => `<span class="chip ${w ? "warn" : ""}">${esc(t)}</span>`)
+        .join("")}</div>`;
+    }
+    body += this._actionHtml(m, canStart);
+    return `<div class="head" tabindex="0" role="button">
+      <ha-icon class="icon" icon="mdi:coffee-maker"></ha-icon>
+      <div class="titles"><div class="name">${esc(name)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>
+      <span class="pill">${esc(pill)}</span></div>${body}`;
+  }
+
+  // Wide layout: the same items as the full layout, each still switched by its
+  // show option, laid out as a row of boxes that wraps by the card's own width.
+  _htmlWide(d) {
+    const { name, pill, profile, basket, next, water, last, m, canStart, attention, chips } = d;
+    const sub = basket ? esc(basket) : "";
+    const working = m.kind === "brewing" || m.kind === "paused";
+    const cell = (label, value, cls = "") =>
+      `<div class="box ${cls}"><div class="sub">${esc(label)}</div><div class="big">${esc(value)}</div></div>`;
+    let body = "";
+    if (attention.length) {
+      body += `<div class="box warn">${attention
+        .map((t) => `<div class="line"><span style="color:var(--attention)">${esc(t)}</span></div>`)
+        .join("")}</div>`;
+    }
+    const cells = [];
+    if (working) {
+      cells.push(`<div class="box span">${
+        profile ? `<div class="big">${esc(profile)}</div>` : ""
+      }${this._barHtml(m)}<div class="sub" style="margin-top:6px">${esc(m.phaseText)}</div></div>`);
+    } else if (profile) {
+      cells.push(cell("Profile", profile));
+    }
+    if (next) cells.push(cell("Next brew", next));
+    if (water) cells.push(cell("Instant brew water", water));
+    if (last) cells.push(cell("Last brew", last.replace(/^Last brew\s*/, "")));
+    const n = cells.length - (working ? 1 : 0);
+    if (cells.length) body += `<div class="wgrid" style="--n:${Math.max(1, n)}">${cells.join("")}</div>`;
     if (chips.length) {
       body += `<div class="chips">${chips
         .map(([t, w]) => `<span class="chip ${w ? "warn" : ""}">${esc(t)}</span>`)
@@ -779,6 +829,7 @@ class AidenCoffeeCard extends HTMLElement {
               options: [
                 { value: "full", label: "Full" },
                 { value: "compact", label: "Compact" },
+                { value: "wide", label: "Wide" },
               ],
             },
           },

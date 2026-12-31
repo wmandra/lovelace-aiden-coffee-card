@@ -21,7 +21,7 @@ integration); this card does not talk to the brewer itself.
   available.
 - A start button for an instant brew, with an inline confirmation. It can be
   switched off completely for a read-only card.
-- Two layouts: a full card and a compact row.
+- Three layouts: a full card, a compact row, and a wide card that lays the items out side by side.
 - Optional `only_when_active`: hide the card while the brewer is ready.
 - Finds the entities for you from the device or an entity prefix, with
   per-entity overrides.
@@ -74,7 +74,7 @@ confirm: true
 | `entity_prefix` | none | The part between the domain and the role, for example `kitchen_aiden` for `sensor.kitchen_aiden_brew_phase`. |
 | `device_id` | none | The Aiden device. Entities are found by name from the device's entities. |
 | `name` | `Aiden` | Heading. |
-| `layout` | `full` | `full` or `compact`. |
+| `layout` | `full` | `full`, `compact` or `wide`. `wide` shows the same items as `full`, each still switched by its `show` option, as boxes in a row that wraps by the card's own width (up to four across, down to one). Brew progress, chips, warnings and the start button work as in `full`. |
 | `only_when_active` | `false` | Hide the card while the brewer is ready. |
 | `control` | `true` | Show the start button. `false` makes the card read-only. |
 | `confirm` | `true` | Ask before starting a brew. |
