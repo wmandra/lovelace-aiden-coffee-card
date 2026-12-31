@@ -477,9 +477,9 @@ class AidenCoffeeCard extends HTMLElement {
       .ask { font-size: 13px; color: var(--primary-text-color); flex: 1; }
       .compact { display: flex; align-items: center; gap: 12px; }
       .compact .btn { flex: none; padding: 6px 14px; }
-      .wgrid { display: grid; gap: 10px; margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(max(130px, calc(100% / var(--n, 1) - 10px)), 1fr)); }
-      .wgrid .box { margin-top: 0; min-width: 0; }
-      .wgrid .box.span { grid-column: 1 / -1; }
+      .wgrid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+      .wgrid .box { margin-top: 0; min-width: 0; box-sizing: border-box; flex: 1 1 max(130px, calc((100% - (var(--n, 1) - 1) * 10px) / var(--n, 1))); }
+      .wgrid .box.span { flex-basis: 100%; }
       .wgrid .big { overflow-wrap: anywhere; }
       .hidden { display: none; }
     `;
