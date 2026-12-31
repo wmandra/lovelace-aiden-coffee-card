@@ -87,6 +87,7 @@ confirm: true
 | `labels` | see below | Text for a state or phase, for example `ready: Bereit` or `bloom: Bloom`. |
 | `entities` | none | Override a role with an entity id. |
 | `tap_action`, `hold_action`, `double_tap_action` | more-info on tap | Actions for the header. The default opens the brew phase sensor. |
+| `conditions` | none | Change any option while the screen matches (see Screen conditions). |
 | `colors` | theme colors | `ready`, `brewing`, `attention`, `cleaning`, `offline`, `icon`, `accent`, `secondary`. |
 
 If more than one source is given, an `entities` override wins, then
@@ -95,10 +96,38 @@ If more than one source is given, an `entities` override wins, then
 
 ### Size and spacing
 
-`width`, `height`, `margin` and `padding` work the same at every screen width.
-There are no breakpoints inside the card; to change them on a phone, show a
-second card with a visibility rule. A bad value is a configuration error that
-names the option.
+`width`, `height`, `margin` and `padding` work the same at every screen width
+unless a screen condition changes them (below). A bad value is a configuration
+error that names the option.
+
+### Screen conditions
+
+`conditions` changes any option while the screen matches. Each entry needs
+`condition: screen`, at least one of `min_width`, `max_width` (pixels or a CSS
+length) and `media_query` (combined with `and`), and `options`. Every condition
+that holds is applied in order, later ones win, and the card follows the window
+live (resizing, rotating).
+
+```yaml
+type: custom:aiden-coffee-card
+layout: wide
+height: 160
+padding: 25px 15px
+conditions:
+  - condition: screen
+    max_width: 767
+    options:
+      height: auto
+      padding: 16px
+      show: { last_brew: false }
+```
+
+`show`, `labels`, `colors` and `entities` merge into the card's own values (so
+`show: { last_brew: false }` changes only that item); every other option, such
+as `layout`, `height` or `tap_action`, replaces it. `type` and `conditions`
+cannot be set inside a condition. A condition that makes the card invalid is a
+configuration error that names the condition. The visual editor has a
+Conditions panel (YAML).
 
 ```yaml
 type: custom:aiden-coffee-card

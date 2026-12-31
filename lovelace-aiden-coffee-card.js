@@ -30,6 +30,10 @@
 //   entities:                           # overrides, only when discovery misses one
 //     brew_phase: sensor.my_phase
 //   tap_action: { action: more-info }   # also hold_action, double_tap_action
+//   conditions:                         # change any option while the screen matches
+//     - condition: screen
+//       max_width: 767                    # and/or min_width, media_query
+//       options: { height: auto, show: { last_brew: false } }
 //   colors:                             # CSS colors, or bare theme names (red, primary)
 //     ready: ...  brewing: ...  attention: ...  cleaning: ...  offline: ...
 //     icon: ...  accent: ...  secondary: ...
@@ -157,6 +161,94 @@ function cssBox(value, name, { max = 1, auto = false, negative = false } = {}) {
   return out.join(" ");
 }
 
+// The card's config with its defaults, from the options as written. Throws a
+// readable error for anything wrong.
+function buildConfig(config) {
+  if (config.layout && !["full", "compact", "wide"].includes(config.layout)) {
+    throw new Error("aiden-coffee-card: 'layout' must be full, compact or wide.");
+  }
+  if (config.entities && typeof config.entities !== "object") {
+    throw new Error("aiden-coffee-card: 'entities' must be a mapping of role to entity id.");
+  }
+  if (config.entities) {
+    Object.keys(config.entities).forEach((k) => {
+      if (!ROLES[k]) throw new Error(`aiden-coffee-card: unknown entity role '${k}'.`);
+    });
+  }
+  cssBox(config.width, "width", { auto: true });
+  cssBox(config.height, "height", { auto: true });
+  cssBox(config.margin, "margin", { max: 4, auto: true, negative: true });
+  cssBox(config.padding, "padding", { max: 4 });
+  const { conditions: _c, ...own } = config;
+  return {
+    layout: "full",
+    control: true,
+    confirm: true,
+    only_when_active: false,
+    next_brew_as_given: false,
+    ...own,
+    show: { ...DEFAULT_SHOW, ...(config.show || {}) },
+    labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
+    colors: { ...DEFAULT_COLORS, ...(config.colors || {}) },
+  };
+}
+
+// `conditions`: [{condition: screen, min_width / max_width / media_query, options: {...}}]
+const MERGED_OPTIONS = ["show", "labels", "colors", "entities"];
+
+function conditionLength(v, where, key) {
+  if (typeof v === "number" && v >= 0) return `${v}px`;
+  if (typeof v === "string" && /^\s*\d+(\.\d+)?\s*(px|em|rem)?\s*$/.test(v)) return /[a-z]/i.test(v) ? v.trim() : `${v.trim()}px`;
+  throw new Error(`aiden-coffee-card: ${where}: '${key}' must be a number of pixels or a CSS length.`);
+}
+
+function normalizeConditions(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error("aiden-coffee-card: 'conditions' must be a list.");
+  return raw.map((c, i) => {
+    const where = `Condition ${i + 1}`;
+    if (!c || typeof c !== "object" || Array.isArray(c) || c.condition !== "screen") {
+      throw new Error(`aiden-coffee-card: ${where} needs 'condition: screen'.`);
+    }
+    const parts = [];
+    for (const k of ["min_width", "max_width"]) {
+      if (c[k] !== undefined && c[k] !== null) parts.push(`(${k.replace("_", "-")}: ${conditionLength(c[k], where, k)})`);
+    }
+    if (c.media_query) parts.push(String(c.media_query));
+    if (!parts.length) throw new Error(`aiden-coffee-card: ${where} needs 'min_width', 'max_width' or 'media_query'.`);
+    const o = c.options;
+    if (!o || typeof o !== "object" || Array.isArray(o) || !Object.keys(o).length) {
+      throw new Error(`aiden-coffee-card: ${where} needs 'options'.`);
+    }
+    for (const k of ["type", "conditions"]) {
+      if (k in o) throw new Error(`aiden-coffee-card: ${where}: '${k}' cannot be set by a condition.`);
+    }
+    return { query: parts.join(" and "), options: o };
+  });
+}
+
+// `show`, `labels`, `colors` and `entities` merge into the card's own; every
+// other option replaces it.
+function mergeOptions(base, options) {
+  const out = { ...base };
+  for (const k of Object.keys(options)) {
+    const v = options[k];
+    out[k] =
+      MERGED_OPTIONS.includes(k) && v && typeof v === "object" && !Array.isArray(v)
+        ? { ...(base[k] || {}), ...v }
+        : v;
+  }
+  return out;
+}
+
+function queryMatches(q) {
+  try {
+    return !!(window.matchMedia && window.matchMedia(q).matches);
+  } catch (e) {
+    return false;
+  }
+}
+
 class AidenCoffeeCard extends HTMLElement {
   constructor() {
     super();
@@ -175,35 +267,76 @@ class AidenCoffeeCard extends HTMLElement {
     if (!config || typeof config !== "object") {
       throw new Error("aiden-coffee-card: invalid configuration.");
     }
-    if (config.layout && !["full", "compact", "wide"].includes(config.layout)) {
-      throw new Error("aiden-coffee-card: 'layout' must be full, compact or wide.");
+    const conds = normalizeConditions(config.conditions);
+    buildConfig(config);
+    // Every condition must give a valid card on its own.
+    conds.forEach((c, i) => {
+      try {
+        buildConfig(mergeOptions(config, c.options));
+      } catch (e) {
+        throw new Error(`${e.message.replace(/\.$/, "")} (in condition ${i + 1}).`);
+      }
+    });
+    this._raw = config;
+    this._conds = conds;
+    this._config = buildConfig(this._merged());
+    this._sig = JSON.stringify(this._config);
+    this._idsKey = "";
+    this._snapshot = [];
+    this._watch();
+    this._build();
+  }
+
+  // The config now: the card's own, changed by every condition that holds, in order.
+  _merged() {
+    let out = this._raw;
+    for (const c of this._conds || []) {
+      if (queryMatches(c.query)) out = mergeOptions(out, c.options);
     }
-    if (config.entities && typeof config.entities !== "object") {
-      throw new Error("aiden-coffee-card: 'entities' must be a mapping of role to entity id.");
+    return out;
+  }
+
+  // The screen sizes in the conditions, followed live.
+  _watch() {
+    this._unwatch();
+    if (!this.isConnected || !window.matchMedia || !(this._conds || []).length) return;
+    this._mqls = [];
+    this._onMql = () => this._reapply();
+    for (const c of this._conds) {
+      try {
+        const m = window.matchMedia(c.query);
+        m.addEventListener("change", this._onMql);
+        this._mqls.push(m);
+      } catch (e) {
+        /* a bad query never matches */
+      }
     }
-    if (config.entities) {
-      Object.keys(config.entities).forEach((k) => {
-        if (!ROLES[k]) throw new Error(`aiden-coffee-card: unknown entity role '${k}'.`);
-      });
-    }
-    cssBox(config.width, "width", { auto: true });
-    cssBox(config.height, "height", { auto: true });
-    cssBox(config.margin, "margin", { max: 4, auto: true, negative: true });
-    cssBox(config.padding, "padding", { max: 4 });
-    this._config = {
-      layout: "full",
-      control: true,
-      confirm: true,
-      only_when_active: false,
-      next_brew_as_given: false,
-      ...config,
-      show: { ...DEFAULT_SHOW, ...(config.show || {}) },
-      labels: { ...DEFAULT_LABELS, ...(config.labels || {}) },
-      colors: { ...DEFAULT_COLORS, ...(config.colors || {}) },
-    };
+  }
+
+  _unwatch() {
+    (this._mqls || []).forEach((m) => m.removeEventListener("change", this._onMql));
+    this._mqls = [];
+  }
+
+  _reapply() {
+    if (!this._raw) return;
+    const next = buildConfig(this._merged());
+    const sig = JSON.stringify(next);
+    if (sig === this._sig) return;
+    this._config = next;
+    this._sig = sig;
     this._idsKey = "";
     this._snapshot = [];
     this._build();
+  }
+
+  connectedCallback() {
+    this._watch();
+    this._reapply();
+  }
+
+  disconnectedCallback() {
+    this._unwatch();
   }
 
   set hass(hass) {
@@ -873,6 +1006,14 @@ class AidenCoffeeCard extends HTMLElement {
             { name: "margin", selector: { text: {} } },
             { name: "padding", selector: { text: {} } },
           ],
+        },
+        {
+          type: "expandable",
+          name: "conditions_panel",
+          title: "Conditions",
+          icon: "mdi:responsive",
+          flatten: true,
+          schema: [{ name: "conditions", selector: { object: {} } }],
         },
         {
           type: "expandable",

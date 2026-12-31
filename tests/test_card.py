@@ -252,6 +252,43 @@ EVALUATE = """async()=>{
   return out;
 }"""
 
+COND_SETUP = """()=>{
+  const P='kitchen_aiden';
+  const st={};
+  [['sensor','_brew_phase','idle'],['sensor','_current_profile','AK Espresso'],['sensor','_basket','Single Serve'],['sensor','_instant_brew_water','12.2'],['sensor','_last_brew_time','2026-12-30T08:00:00+00:00'],['sensor','_last_brew_duration','7.4'],['button','_start_instant_brew','unknown']].forEach(([d,s,v])=>st[d+'.'+P+s]={state:v,attributes:{}});
+  const hass={states:st,locale:{language:'en-US'},config:{time_zone:'UTC'},callService(){}};
+  const mk=(cfg)=>{const e=document.createElement('aiden-coffee-card');document.body.appendChild(e);e.setConfig(cfg);e.hass=hass;return e};
+  window.__c=mk({entity_prefix:P,layout:'wide',height:'160',show:{firmware:false},
+    conditions:[{condition:'screen',max_width:700,options:{height:'auto',show:{last_brew:false}}}]});
+  window.__hass=hass;window.__mk=mk;
+  const bad=(cfg)=>{try{mk(cfg);return 'ok'}catch(e){return e.message}};
+  return {
+    errs:[
+      bad({conditions:{}}),
+      bad({conditions:[{condition:'state',options:{control:false}}]}),
+      bad({conditions:[{condition:'screen',options:{control:false}}]}),
+      bad({conditions:[{condition:'screen',max_width:600}]}),
+      bad({conditions:[{condition:'screen',max_width:'wide',options:{control:false}}]}),
+      bad({conditions:[{condition:'screen',max_width:600,options:{conditions:[]}}]}),
+      bad({conditions:[{condition:'screen',max_width:600,options:{layout:'tall'}}]}),
+      bad({conditions:[{condition:'screen',max_width:600,options:{height:'tall'}}]}),
+    ],
+    ok:bad({entity_prefix:P,conditions:[{condition:'screen',min_width:'48rem',media_query:'(pointer: fine)',options:{control:false}}]}),
+  };
+}"""
+
+COND_READ = """()=>{
+  const e=window.__c;
+  return {h:e.shadowRoot.querySelector('ha-card').style.height,n:e.shadowRoot.querySelectorAll('.wgrid .box').length,last:/Last brew/.test(e.shadowRoot.textContent)};
+}"""
+
+COND_DETACH = """()=>{
+  const e=window.__c;e.remove();
+  const n=e._mqls.length;
+  document.body.appendChild(e);
+  return [n,e._mqls.length>0];
+}"""
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
@@ -260,6 +297,17 @@ async def main():
         await page.goto("http://card.test/")
         await page.add_script_tag(content=JS)
         out = await page.evaluate(EVALUATE)
+        await page.set_viewport_size({"width": 1000, "height": 700})
+        out["cond"] = await page.evaluate(COND_SETUP)
+        read = lambda: page.evaluate(COND_READ)
+        out["cond_wide"] = await read()
+        await page.set_viewport_size({"width": 600, "height": 700})
+        await page.wait_for_timeout(200)
+        out["cond_narrow"] = await read()
+        await page.set_viewport_size({"width": 1000, "height": 700})
+        await page.wait_for_timeout(200)
+        out["cond_back"] = await read()
+        out["cond_detached"] = await page.evaluate(COND_DETACH)
         await b.close()
     results = []
     def check(name, got, want):
@@ -350,9 +398,10 @@ async def main():
         ["show", "Show", False, ["profile", "basket", "next_brew", "instant_water", "chips", "last_brew", "firmware"]],
         ["entities", "Entity overrides", False, o["sections"][2][3]],
         ["appearance", "Size and spacing", True, ["width", "height", "margin", "padding"]],
+        ["conditions_panel", "Conditions", True, ["conditions"]],
         ["interactions", "Interactions", True, ["tap_action", "hold_action", "double_tap_action"]],
     ])
-    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "behavior", "show", "entities", "appearance", "interactions"], 19, "Only when active"])
+    check("editor form", [o["form"][0], o["form"][1], o["form"][2]], [["name", "entity_prefix", "device_id", "layout", "behavior", "show", "entities", "appearance", "conditions_panel", "interactions"], 19, "Only when active"])
     d = o["lay_default"]
     check("no size options: full width, default padding, no size styles", [d["w"], d["pt"], d["pl"], any(k in d["inline"] for k in ("width", "height", "margin", "padding")), o["lay_unset_default"][3]], [600, "16px", "16px", False, True])
     check("width: percent, number, numeric text, capped at the container, auto, calc", o["lay_width"], [420, 300, 300, 600, 600, 500, True])
@@ -372,6 +421,14 @@ async def main():
     check("bad size values are errors", o["lay_errors"], ["error"] * 12)
     check("valid size values", o["lay_valid"], ["ok"] * 7)
     check("size error message", o["lay_message"], "aiden-coffee-card: 'width' must be a number of pixels or a CSS length such as 300, \"70%\" or \"calc(100% - 20px)\".")
+    c = o["cond"]
+    check("conditions: bad entries are errors, with the condition named", [x.startswith("aiden-coffee-card:") for x in c["errs"]], [True] * 8)
+    check("conditions: error text", [c["errs"][0], c["errs"][5], c["errs"][6]], ["aiden-coffee-card: 'conditions' must be a list.", "aiden-coffee-card: Condition 1: 'conditions' cannot be set by a condition.", "aiden-coffee-card: 'layout' must be full, compact or wide (in condition 1)."])
+    check("conditions: a valid one is accepted", c["ok"], "ok")
+    check("conditions: not matching leaves the card as it is", [o["cond_wide"]["h"], o["cond_wide"]["n"], o["cond_wide"]["last"]], ["160px", 3, True])
+    check("conditions: matching merges show and replaces height", [o["cond_narrow"]["h"], o["cond_narrow"]["n"], o["cond_narrow"]["last"]], ["auto", 2, False])
+    check("conditions: follows the window back", [o["cond_back"]["h"], o["cond_back"]["n"], o["cond_back"]["last"]], ["160px", 3, True])
+    check("conditions: listeners stop when removed and return when added", o["cond_detached"], [0, True])
     check("stub config", o["stub"], "{}")
     check("registered", o["registered"], True)
     check("picker preview", o["preview"], True)
