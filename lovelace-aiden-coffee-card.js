@@ -22,6 +22,7 @@
 //   next_brew_as_given: false           # read the clock time as given, ignoring its offset
 //   width: 70%                          # px or a CSS length; default is the full width
 //   height: 300                         # px or a CSS length, or auto; extra content is clipped
+//                                       # (the card is already the same height in every state)
 //   margin: 0 30% 0 0                   # px or CSS shorthand ("0 auto" centers a narrower card)
 //   padding: 10px 16px 16px             # px or CSS shorthand; default 16px
 //   labels:                             # text per state or phase
@@ -332,11 +333,19 @@ class AidenCoffeeCard extends HTMLElement {
 
   connectedCallback() {
     this._watch();
+    if (this._card && window.ResizeObserver && !this._ro) {
+      this._ro = new ResizeObserver(() => this._fitChips());
+      this._ro.observe(this);
+    }
     this._reapply();
   }
 
   disconnectedCallback() {
     this._unwatch();
+    if (this._ro) {
+      this._ro.disconnect();
+      this._ro = null;
+    }
   }
 
   set hass(hass) {
@@ -583,41 +592,46 @@ class AidenCoffeeCard extends HTMLElement {
   _build() {
     const style = `
       :host { display: block; }
-      ha-card { padding: 16px; box-sizing: border-box; height: 100%; }
-      .head { display: flex; align-items: center; gap: 12px; cursor: pointer; outline: none; }
+      ha-card { padding: 16px; box-sizing: border-box; height: 100%; position: relative; display: flex; flex-direction: column; gap: 10px; }
+      .head { position: relative; display: flex; align-items: center; gap: 12px; cursor: pointer; outline: none; min-height: 40px; padding-bottom: 10px; }
       .head:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 8px; }
       .icon { --mdc-icon-size: 26px; color: var(--icon); flex: none; }
       .titles { min-width: 0; flex: 1; }
       .name { font-size: 16px; line-height: 1.3; color: var(--primary-text-color); }
-      .sub { font-size: 12px; line-height: 1.3; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .pill { flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
-      .box { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--secondary-background-color); }
-      .box.warn { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attention) 55%, transparent); }
+      .sub { font-size: 12px; line-height: 1.3; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.3em; }
+      .pill { flex: none; font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
+      .box { padding: 8px 12px; border-radius: 10px; background: var(--secondary-background-color); }
       .line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; color: var(--primary-text-color); }
-      .line .k { color: var(--secondary); }
-      .big { font-size: 15px; color: var(--primary-text-color); }
-      .bar { height: 6px; border-radius: 3px; background: var(--divider-color); margin-top: 8px; overflow: hidden; }
-      .bar > span { display: block; height: 100%; width: var(--p, 0%); background: var(--brewing); border-radius: 3px; transition: width 0.4s; }
+      .line .k { color: var(--secondary); flex: none; }
+      .line .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .big { font-size: 15px; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 2px; background: var(--divider-color); overflow: hidden; }
+      .bar.cbar { left: 16px; right: 16px; bottom: 6px; }
+      .bar > span { display: block; height: 100%; width: var(--p, 0%); background: var(--brewing); border-radius: 2px; transition: width 0.4s; }
       .bar.indet > span { width: 35%; animation: slide 1.4s ease-in-out infinite; }
       @keyframes slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
-      .chips { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-      .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); }
+      .chips { display: flex; gap: 8px; height: 26px; align-items: center; flex-wrap: nowrap; overflow: hidden; flex: none; }
+      .chip { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); white-space: nowrap; }
       .chip.warn { color: var(--attention); }
-      .act { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+      .act { height: 36px; display: flex; gap: 8px; align-items: center; flex: none; }
       .btn { flex: 1; text-align: center; font: inherit; font-size: 14px; padding: 9px 12px; border: 0; border-radius: 10px; cursor: pointer; background: var(--secondary-background-color); color: var(--primary-text-color); }
       .btn.go { background: var(--accent); color: var(--text-primary-color, #fff); }
       .note { font-size: 13px; color: var(--secondary); }
       .ask { font-size: 13px; color: var(--primary-text-color); flex: 1; }
-      .compact { display: flex; align-items: center; gap: 12px; }
-      .compact .btn { flex: none; padding: 6px 14px; }
-      .wgrid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-      .wgrid .box { margin-top: 0; min-width: 0; box-sizing: border-box; flex: 1 1 max(130px, calc((100% - (var(--n, 1) - 1) * 10px) / var(--n, 1))); }
-      .wgrid .box.span { flex-basis: 100%; }
-      .wgrid .big { overflow-wrap: anywhere; }
+      .compact { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+      .compact .head { padding-bottom: 0; }
+      .compact .btn { flex: none; padding: 6px 14px; font-size: 13px; }
+      .compact .slot { visibility: hidden; }
+      .wgrid { display: flex; flex-wrap: wrap; gap: 10px; }
+      .wgrid .box { min-width: 0; box-sizing: border-box; flex: 1 1 max(130px, calc((100% - (var(--n, 1) - 1) * 10px) / var(--n, 1))); }
       .hidden { display: none; }
     `;
     this.shadowRoot.innerHTML = `<style>${style}</style><ha-card></ha-card>`;
     this._card = this.shadowRoot.querySelector("ha-card");
+    if (window.ResizeObserver && !this._ro) {
+      this._ro = new ResizeObserver(() => this._fitChips());
+      this._ro.observe(this);
+    }
     this._applyLayout();
     this._applyColors();
     if (this._hass) {
@@ -672,7 +686,7 @@ class AidenCoffeeCard extends HTMLElement {
     const water = show.instant_water ? this._water() : undefined;
     const last = show.last_brew ? this._formatLast() : undefined;
     const canStart = cfg.control && !!this._ids.start_button && m.kind === "ready";
-    const pill = this._label(m.kind);
+    const pill = this._pillText(m);
 
     const attention = [];
     if (this._on("missing_water")) attention.push("Missing water");
@@ -688,137 +702,173 @@ class AidenCoffeeCard extends HTMLElement {
 
     const data = { name, pill, profile, basket, next, water, last, m, canStart, attention, chips };
     this._card.innerHTML = this._compact()
-      ? this._htmlCompact({ name, pill, profile, next, m, canStart })
+      ? this._htmlCompact({ name, pill, profile, next, water, m, canStart })
       : this._wide()
         ? this._htmlWide(data)
         : this._htmlFull(data);
     this._bind();
+    this._fitChips();
   }
 
-  _barHtml(m) {
+  // The chips stay on one line: those that do not fit are replaced by "+N".
+  _fitChips() {
+    const row = this._card && this._card.querySelector(".chips");
+    if (!row || !row.clientWidth) return;
+    const chips = [...row.querySelectorAll(".chip:not(.more)")];
+    chips.forEach((c) => (c.style.display = ""));
+    const old = row.querySelector(".more");
+    if (old) old.remove();
+    const over = () => row.scrollWidth > row.clientWidth + 1;
+    if (!over()) return;
+    const more = document.createElement("span");
+    more.className = "chip more";
+    row.appendChild(more);
+    let hidden = 0;
+    for (let i = chips.length - 1; i >= 0; i--) {
+      more.textContent = `+${chips.length - i}`;
+      chips[i].style.display = "none";
+      hidden = chips.length - i;
+      if (!over()) break;
+    }
+    more.textContent = `+${hidden}`;
+  }
+
+  _barHtml(m, cls = "") {
     if (m.progress === null && !m.indeterminate) return "";
-    return `<div class="bar ${m.indeterminate ? "indet" : ""}" style="--p:${Math.round(
+    return `<div class="${["bar", m.indeterminate ? "indet" : "", cls].filter(Boolean).join(" ")}" style="--p:${Math.round(
       (m.progress || 0) * 100
     )}%"><span></span></div>`;
   }
 
+  // The pill names the problem when there is one: the first cause, and "+1" when
+  // both the missing water and the brew error are on.
+  _pillText(m) {
+    if (m.kind !== "attention") return this._label(m.kind);
+    const causes = [];
+    if (this._on("missing_water")) causes.push(this._label("missing_water"));
+    if (this._on("brew_error")) causes.push(this._label("brew_error"));
+    if (!causes.length) return this._label("attention");
+    return causes[0] + (causes.length > 1 ? ` +${causes.length - 1}` : "");
+  }
+
+  // The second line of the header: the phase while a brew runs, else the basket.
+  _subText(m, basket) {
+    return m.kind === "brewing" || m.kind === "paused" ? m.phaseText : basket || "";
+  }
+
+  _headHtml(d) {
+    const { name, pill, basket, m } = d;
+    const sub = this._subText(m, basket);
+    return `<div class="head" tabindex="0" role="button">
+      <ha-icon class="icon" icon="mdi:coffee-maker"></ha-icon>
+      <div class="titles"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
+      <span class="pill">${esc(pill)}</span>${this._barHtml(m)}</div>`;
+  }
+
+  // Which items take a place, from the config and the entities that exist, never
+  // from the current state, so the card has the same height in every state.
+  _slots() {
+    const show = this._config.show;
+    const has = (k) => !!this._ids[k];
+    return {
+      profile: show.profile && has("profile"),
+      next: show.next_brew && has("next_brew"),
+      water: show.instant_water && has("instant_water"),
+      last: show.last_brew && has("last_brew_time"),
+      chips: show.chips || show.firmware,
+    };
+  }
+
+  _chipsHtml(chips) {
+    const sl = this._slots();
+    if (!sl.chips) return "";
+    return `<div class="chips">${chips
+      .map(([t, w]) => `<span class="chip ${w ? "warn" : ""}">${esc(t)}</span>`)
+      .join("")}</div>`;
+  }
+
   _actionHtml(m, canStart) {
-    if (this._confirming) {
-      return `<div class="act"><span class="ask">Start an instant brew?</span>
-        <button class="btn go" data-act="start" style="flex:none">Start</button>
-        <button class="btn" data-act="cancel" style="flex:none">Cancel</button></div>`;
-    }
-    if (canStart) {
-      return `<div class="act"><button class="btn go" data-act="${
-        this._config.confirm ? "ask" : "start"
-      }">Start instant brew</button></div>`;
-    }
     if (!this._config.control) return "";
-    const note = {
-      attention: "Fix the issue to start a brew",
-      brewing: "",
-      paused: "",
-      cleaning: "Cleaning in progress",
-      offline: "Aiden is offline",
-      ready: "",
-    }[m.kind];
-    return note ? `<div class="act"><span class="note">${esc(note)}</span></div>` : "";
+    let inner = "";
+    if (this._confirming) {
+      inner = `<span class="ask">Start an instant brew?</span>
+        <button class="btn go" data-act="start" style="flex:none">Start</button>
+        <button class="btn" data-act="cancel" style="flex:none">Cancel</button>`;
+    } else if (canStart) {
+      inner = `<button class="btn go" data-act="${this._config.confirm ? "ask" : "start"}">Start instant brew</button>`;
+    } else {
+      const note = {
+        attention: "Fix the issue to start a brew",
+        brewing: "",
+        paused: "",
+        cleaning: "Cleaning in progress",
+        offline: "Aiden is offline",
+        ready: "",
+      }[m.kind];
+      if (note) inner = `<span class="note">${esc(note)}</span>`;
+    }
+    return `<div class="act">${inner}</div>`;
   }
 
   _htmlFull(d) {
-    const { name, pill, profile, basket, next, water, last, m, canStart, attention, chips } = d;
-    const sub = basket ? esc(basket) : "";
+    const { profile, next, water, last, m, canStart, chips } = d;
+    const sl = this._slots();
+    const dash = (v) => (v === undefined || v === "" ? "—" : v);
     let body = "";
-    if (attention.length) {
-      body += `<div class="box warn">${attention
-        .map((t) => `<div class="line"><span style="color:var(--attention)">${esc(t)}</span></div>`)
-        .join("")}</div>`;
-    }
-    if (m.kind === "brewing" || m.kind === "paused") {
-      body += `<div class="box">${
-        profile ? `<div class="big">${esc(profile)}</div>` : ""
-      }${this._barHtml(m)}<div class="sub" style="margin-top:6px">${esc(m.phaseText)}</div></div>`;
-    } else if (profile) {
-      body += `<div class="box"><div class="sub">Profile</div><div class="big">${esc(profile)}</div>${
-        last ? `<div class="sub" style="margin-top:6px">${esc(last)}</div>` : ""
-      }</div>`;
-    } else if (last) {
-      body += `<div class="box"><div class="sub">${esc(last)}</div></div>`;
+    if (sl.profile) {
+      body += `<div class="box"><div class="sub">Profile</div><div class="big">${esc(dash(profile))}</div></div>`;
     }
     const lines = [];
-    if (next) lines.push(`<div class="line"><span class="k">Next scheduled brew</span><span>${esc(next)}</span></div>`);
-    if (water) lines.push(`<div class="line"><span class="k">Instant brew water</span><span>${esc(water)}</span></div>`);
+    if (sl.next) lines.push(`<div class="line"><span class="k">Next scheduled brew</span><span class="v">${esc(dash(next))}</span></div>`);
+    if (sl.water) lines.push(`<div class="line"><span class="k">Instant brew water</span><span class="v">${esc(dash(water))}</span></div>`);
+    if (sl.last) lines.push(`<div class="line"><span class="k">Last brew</span><span class="v">${esc(dash(last && last.replace(/^Last brew\s*/, "")))}</span></div>`);
     if (lines.length) body += `<div class="box sched">${lines.join("")}</div>`;
-    if (chips.length) {
-      body += `<div class="chips">${chips
-        .map(([t, w]) => `<span class="chip ${w ? "warn" : ""}">${esc(t)}</span>`)
-        .join("")}</div>`;
-    }
+    body += this._chipsHtml(chips);
     body += this._actionHtml(m, canStart);
-    return `<div class="head" tabindex="0" role="button">
-      <ha-icon class="icon" icon="mdi:coffee-maker"></ha-icon>
-      <div class="titles"><div class="name">${esc(name)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>
-      <span class="pill">${esc(pill)}</span></div>${body}`;
+    return this._headHtml(d) + body;
   }
 
-  // Wide layout: the same items as the full layout, each still switched by its
-  // show option, laid out as a row of boxes that wraps by the card's own width.
+  // Wide layout: the same items, each in its own fixed cell, laid out as a row of
+  // boxes that wraps by the card's own width (never by the state).
   _htmlWide(d) {
-    const { name, pill, profile, basket, next, water, last, m, canStart, attention, chips } = d;
-    const sub = basket ? esc(basket) : "";
-    const working = m.kind === "brewing" || m.kind === "paused";
-    const cell = (label, value, cls = "") =>
-      `<div class="box ${cls}"><div class="sub">${esc(label)}</div><div class="big">${esc(value)}</div></div>`;
-    let body = "";
-    if (attention.length) {
-      body += `<div class="box warn">${attention
-        .map((t) => `<div class="line"><span style="color:var(--attention)">${esc(t)}</span></div>`)
-        .join("")}</div>`;
-    }
+    const { profile, next, water, last, m, canStart, chips } = d;
+    const sl = this._slots();
+    const dash = (v) => (v === undefined || v === "" ? "—" : v);
+    const cell = (label, value) =>
+      `<div class="box"><div class="sub">${esc(label)}</div><div class="big">${esc(dash(value))}</div></div>`;
     const cells = [];
-    if (working) {
-      cells.push(`<div class="box span">${
-        profile ? `<div class="big">${esc(profile)}</div>` : ""
-      }${this._barHtml(m)}<div class="sub" style="margin-top:6px">${esc(m.phaseText)}</div></div>`);
-    } else if (profile) {
-      cells.push(cell("Profile", profile));
-    }
-    if (next) cells.push(cell("Next brew", next));
-    if (water) cells.push(cell("Instant brew water", water));
-    if (last) cells.push(cell("Last brew", last.replace(/^Last brew\s*/, "")));
-    const n = cells.length - (working ? 1 : 0);
-    if (cells.length) body += `<div class="wgrid" style="--n:${Math.max(1, n)}">${cells.join("")}</div>`;
-    if (chips.length) {
-      body += `<div class="chips">${chips
-        .map(([t, w]) => `<span class="chip ${w ? "warn" : ""}">${esc(t)}</span>`)
-        .join("")}</div>`;
-    }
+    if (sl.profile) cells.push(cell("Profile", profile));
+    if (sl.next) cells.push(cell("Next brew", next));
+    if (sl.water) cells.push(cell("Instant brew water", water));
+    if (sl.last) cells.push(cell("Last brew", last && last.replace(/^Last brew\s*/, "")));
+    let body = "";
+    if (cells.length) body += `<div class="wgrid" style="--n:${cells.length}">${cells.join("")}</div>`;
+    body += this._chipsHtml(chips);
     body += this._actionHtml(m, canStart);
-    return `<div class="head" tabindex="0" role="button">
-      <ha-icon class="icon" icon="mdi:coffee-maker"></ha-icon>
-      <div class="titles"><div class="name">${esc(name)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>
-      <span class="pill">${esc(pill)}</span></div>${body}`;
+    return this._headHtml(d) + body;
   }
 
   _htmlCompact(d) {
-    const { name, pill, profile, next, m, canStart } = d;
+    const { name, pill, profile, next, water, m, canStart } = d;
     let sub = "";
-    if (m.kind === "brewing" || m.kind === "paused") sub = m.phaseText;
-    else if (this._on("missing_water")) sub = "Missing water";
-    else if (this._on("brew_error")) sub = "Brew error";
-    else sub = [profile, next ? `next ${next}` : ""].filter(Boolean).join(" · ");
-    const btn = canStart
-      ? `<button class="btn go" data-act="${this._config.confirm ? "ask" : "start"}">Start</button>`
-      : "";
-    const confirmRow = this._confirming
-      ? `<div class="act"><span class="ask">Start an instant brew?</span>
-         <button class="btn go" data-act="start" style="flex:none">Start</button>
-         <button class="btn" data-act="cancel" style="flex:none">Cancel</button></div>`
-      : "";
+    if (this._confirming) sub = "Start an instant brew?";
+    else if (m.kind === "brewing" || m.kind === "paused") sub = m.phaseText;
+    else sub = [profile, next ? `next ${next}` : water].filter(Boolean).join(" · ");
+    const askAct = this._config.confirm ? "ask" : "start";
+    let btn = "";
+    if (this._config.control && this._ids.start_button) {
+      if (this._confirming) {
+        btn = `<button class="btn go" data-act="start">Start</button><button class="btn" data-act="cancel">Cancel</button>`;
+      } else if (canStart) {
+        btn = `<button class="btn go" data-act="${askAct}">Start</button>`;
+      } else {
+        btn = `<button class="btn slot" tabindex="-1" aria-hidden="true">Start</button>`;
+      }
+    }
     return `<div class="compact"><div class="head" tabindex="0" role="button" style="flex:1;min-width:0">
       <ha-icon class="icon" icon="mdi:coffee-maker"></ha-icon>
       <div class="titles"><div class="name">${esc(name)}</div><div class="sub">${esc(sub)}</div></div>
-      <span class="pill">${esc(pill)}</span></div>${this._confirming ? "" : btn}</div>${this._barHtml(m)}${confirmRow}`;
+      <span class="pill">${esc(pill)}</span></div>${btn}</div>${this._barHtml(m, "cbar")}`;
   }
 
   // ----- interaction -----------------------------------------------------

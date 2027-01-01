@@ -10,15 +10,19 @@ integration); this card does not talk to the brewer itself.
 
 ## Features
 
-- A state pill: ready, brewing, paused, cleaning (including rinsing), needs
-  attention (missing water or a brew error) and offline (no cloud connection).
+- A state pill: ready, brewing, paused, cleaning (including rinsing) and offline
+  (no cloud connection). When there is a problem the pill names it (Missing
+  water or Brew error, with "+1" if both are on).
+- A fixed height: the card reserves a place for every item that is switched on,
+  so it is the same height in every state (see [Fixed height](#fixed-height)).
 - Brew progress: the brew phase sensor (bloom, ten pulses, finish) drives a
-  12-step progress bar. A plain `brewing` phase shows an unlabeled bar, and a
+  12-step progress bar along the bottom edge of the header, with the phase in
+  the header's second line. A plain `brewing` phase shows an unlabeled bar, and a
   paused brew holds its last position.
 - Current profile, basket, next scheduled brew (Today, Tomorrow, weekday, or
   date), instant brew water, and last brew time and duration.
 - Chips while they matter: heater on, pump running, lid open, firmware update
-  available.
+  available. They stay on one line; those that do not fit become "+N".
 - A start button for an instant brew, with an inline confirmation. It can be
   switched off completely for a read-only card.
 - Three layouts: a full card, a compact row, and a wide card that lays the items out side by side.
@@ -160,11 +164,35 @@ padding: "10px 16px 16px"
 ### States
 
 The state pill follows this order: offline (cloud connection off, or the brew
-phase and brewing sensors unavailable), needs attention (brew error or missing
-water), cleaning (cleaning or rinsing), paused, brewing, then ready. The start
+phase and brewing sensors unavailable), attention (brew error or missing
+water), cleaning (cleaning or rinsing), paused, brewing, then ready. In the
+attention state the pill shows the cause instead of a label. The start
 button appears only while the state is ready. Default labels are Ready,
-Brewing, Paused, Cleaning, Needs attention and Offline; phases show as Bloom,
+Brewing, Paused, Cleaning and Offline, and Missing water or Brew error for a problem; phases show as Bloom,
 Pulse 1 to Pulse 10 and Finishing.
+
+### Fixed height
+
+The card never grows or shrinks with the brewer's state. What it reserves comes
+from the options and from which entities exist, never from the state:
+
+- **Header:** name, a second line (the basket, or the brew phase while
+  brewing) and the pill. The progress bar is drawn over the header's bottom
+  edge, so it takes no space of its own.
+- **Items:** one place each for profile, next brew, instant brew water and last
+  brew, for each item that is shown and whose entity exists. A value that is
+  unknown shows as a dash. In `wide` the places are boxes in a grid that wraps
+  by the card's width; in `full` they are a profile box and a box of lines.
+- **Chips row:** one line, reserved while `show.chips` or `show.firmware` is on
+  (not in `compact`).
+- **Action row:** one line, reserved while `control` is on. It holds the Start
+  button, the confirmation, or a note ("Cleaning in progress", "Aiden is
+  offline", "Fix the issue to start a brew"). It is empty while brewing.
+- **`compact`:** one row. The Start button keeps its place while hidden, and
+  asking for confirmation happens in place (the second line asks, and the
+  button becomes Start and Cancel).
+
+The `height` option still overrides all of this.
 
 ### Notes
 
